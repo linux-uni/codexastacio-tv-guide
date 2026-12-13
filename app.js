@@ -623,6 +623,8 @@ function setupFavoriteInteractions(){
 
 function scheduleControls(){return `<div class="chips schedule-tabs">${[["today","Hoy"],["tomorrow","Mañana"],["week","Próximos 7 días"],["month","Próximos 30 días"]].map(x=>`<button data-range="${x[0]}" class="chip ${scheduleRange===x[0]?"active":""}">${x[1]}</button>`).join("")}</div>`}
 function sportMatches(e,s){if(s==="Todos")return true;if(s==="Champions League")return isChampionsLeague(e);const x=String([e.strLeague,e.strSport,e.strEvent].join(" ")).toLowerCase();if(s==="NFL")return /\bnfl\b|national football league/.test(x);if(s==="NBA")return /\bnba\b|national basketball association/.test(x)&&!/ncaa|college/.test(x);if(s==="MLB")return /\bmlb\b|major league baseball/.test(x);if(s==="NHL")return /\bnhl\b|national hockey league/.test(x);if(s===COMBAT_CATEGORY)return !!combatCategory(e);if(s==="Boxeo")return combatCategory(e)==="BOXEO";if(s==="UFC/MMA")return ["UFC","MMA"].includes(combatCategory(e));if(s==="BKFC/BKB")return combatCategory(e)==="BARE KNUCKLE";if(s==="Fútbol")return /soccer|fútbol|football/.test(x)&&!/american football|college football|national football league/.test(x);if(s==="Tenis")return /tennis|tenis|\batp\b|\bwta\b/.test(x);if(s==="NCAA")return /ncaa|college|division 1/.test(x);if(s==="Fórmula 1")return /formula 1|formula one|\bf1\b/.test(x);return x.includes(s.toLowerCase())}
+const SOCCER_LEAGUES={"eng.1":"Premier League","esp.1":"La Liga","ita.1":"Serie A","ger.1":"Bundesliga","fra.1":"Ligue 1","uefa.europa":"Europa League","uefa.europa.conf":"Conference League","usa.1":"MLS","mex.1":"Liga MX","conmebol.libertadores":"Copa Libertadores","conmebol.sudamericana":"Copa Sudamericana","ksa.1":"Saudi Pro League","ned.1":"Eredivisie","por.1":"Primeira Liga","sco.1":"Scottish Premiership","bra.1":"Brasileirão","arg.1":"Argentine Primera División","fifa.world":"FIFA World Cup"};
+let soccerFeedFailures=new Set();
 const ESPN_SPORT_FEEDS={
  MLB:{paths:["baseball/mlb"],sport:"Baseball",league:"MLB"},
  NFL:{paths:["football/nfl"],sport:"American Football",league:"NFL"},
@@ -632,7 +634,7 @@ const ESPN_SPORT_FEEDS={
  TENIS:{paths:["tennis/atp","tennis/wta"],sport:"Tennis",league:"Tennis"},
  F1:{paths:["racing/f1"],sport:"Formula 1",league:"Formula 1"},
  NHL:{paths:["hockey/nhl"],sport:"Ice Hockey",league:"NHL"},
- SOCCER:{paths:["soccer/eng.1","soccer/esp.1","soccer/ita.1","soccer/ger.1"],sport:"Soccer",league:"Soccer"}
+ SOCCER:{paths:Object.keys(SOCCER_LEAGUES).map(key=>"soccer/"+key),sport:"Soccer",league:"Soccer"}
 };
 function espnNames(event,competition){
  const rows=[...(event?.broadcasts||[]),...(competition?.broadcasts||[]),...(competition?.geoBroadcasts||[])];
@@ -654,7 +656,7 @@ function normalizeEspnCompetition(event,competition,feedKey,path){
  const names=espnNames(event,competition);
  const eventName=(homeName&&awayName)?homeName+" vs "+awayName:(event?.name||event?.shortName||feedKey);
  const tournament=feedKey==="TENIS"&&event?.name?event.name:"";
- const league=feedKey==="SOCCER"?(path.includes("esp.1")?"La Liga":path.includes("ita.1")?"Serie A":path.includes("ger.1")?"Bundesliga":"Premier League"):
+ const league=feedKey==="SOCCER"?(SOCCER_LEAGUES[path.split("/").pop()]||"Soccer"):
   feedKey==="TENIS"?((path.includes("/atp")?"ATP":"WTA")+(tournament?" • "+tournament:"")):
   feedKey==="NCAA"?String(event?.season?.type?.name||"NCAA")+" • "+(event?.name||path.split("/").pop()):
   feedKey==="UFC"?(event?.name&&event.name!==eventName?"UFC • "+event.name:"UFC"):
@@ -682,14 +684,16 @@ async function espnGames(offsets,feedKey){
  const first=dateKey(Math.min(...offsets)).replaceAll("-","");
  const last=dateKey(Math.max(...offsets)).replaceAll("-","");
  const dates=first===last?first:first+"-"+last;
+ const failures=new Set();
  const results=await Promise.all(feed.paths.map(async path=>{
   try{
    const r=await fetch("https://site.api.espn.com/apis/site/v2/sports/"+path+"/scoreboard?dates="+dates+"&limit=1000",{signal:AbortSignal.timeout(12000)});
    if(!r.ok)throw Error("ESPN "+feedKey+" HTTP "+r.status);
-   const data=await r.json();if(!Array.isArray(data.events))return [];
+   const data=await r.json();if(!Array.isArray(data.events)){failures.add(path);return [];}
    return data.events.flatMap(event=>normalizeEspnEvent(event,feedKey,path)).filter(e=>e.strEvent);
-  }catch(e){console.warn("ESPN "+feedKey+" feed",e);return []}
+  }catch(e){failures.add(path);console.warn("ESPN "+feedKey+" feed",e);return []}
  }));
+ if(feedKey==="SOCCER")soccerFeedFailures=failures;
  return [...new Map(results.flat().map(e=>[e.idEvent,e])).values()];
 }
 let mlbFeedFailed=false;
@@ -927,7 +931,7 @@ function combatFilterControls(){
  ).join("")+'</nav>';
 }
 function scheduleCards(){
- const intro=combatFilterControls()+footballLeagueSelector()+(state.sport==="Champions League"?championsIntro():""),controls=scheduleFilterControls();
+ const intro=combatFilterControls()+footballLeagueSelector()+(state.sport==="Champions League"?championsIntro():"")+(state.sport==="Fútbol"&&soccerFeedFailures.size?'<div class="notice">Cobertura parcial: algunas fuentes no respondieron. Reintenta más tarde.</div>':""),controls=scheduleFilterControls();
  const rows=scheduleEvents.filter(scheduleMatchesFilters);
  if(!rows.length)return intro+controls+'<div class="notice">'+(scheduleFilters.favoritesOnly&&!favoriteTeams().length?'Agrega equipos favoritos desde los botones ☆ de cada partido. ':state.sport==="Champions League"&&championsFeedFailed?'Fuente no disponible. Consulta el calendario oficial. ':state.sport==="MLB"&&mlbFeedFailed?'No se pudo consultar el calendario MLB. Reintenta o consulta MLB.com. ':state.sport==="MLB"?'No hay partidos MLB programados en este período. Fuera de temporada es normal que no haya encuentros. ':'No hay partidos que coincidan con estos filtros. ')+(scheduleFilters.favoritesOnly?'Desactiva “Solo favoritos” o sigue equipos desde sus partidos.':'Prueba otro período o cambia los filtros.')+'</div>';
  return intro+controls+'<div class="schedule-list">'+rows.map(e=>'<article class="schedule-card searchable" data-combat-type="'+esc(combatCategory(e))+'" data-search="'+esc(((e.strEvent||"")+" "+(e.strLeague||"")+" "+(e.strSport||"")+" "+(e.strHomeTeam||"")+" "+(e.strAwayTeam||"")+" "+confirmedTransmission(e).join(" ")).toLowerCase())+'">'+matchupVisual(e,true)+'<div class="schedule-info"><div class="row"><span class="badge">'+esc(leagueKey(e)||e.strSport||"DEPORTE")+'</span><span class="small muted">'+esc([e.dateEvent,e.strTime].filter(Boolean).join(" • "))+'</span></div><h3>'+esc(e.strEvent||"Evento deportivo")+'</h3>'+scoreBadge(e)+'<div class="small muted">'+esc(e.strLeague||"")+(e._managed?(e._verified?" • VERIFICADO":" • ADMIN"):e._combatOfficial?" • Cartelera del organizador":"")+'</div>'+(e._combatOfficial?'<div class="combat-official-info">Horario y disponibilidad de transmisión por confirmar</div>':"")+transmissionStateBadge(e)+watchBadges(e)+favoriteTeamActions(e)+reminderActions(e)+shareEventActions(e)+'</div></article>').join("")+'</div>';
@@ -1031,7 +1035,7 @@ async function loadSchedule(silent=false){
   if(requestId!==scheduleRequestId||(state.view!=="schedule"&&state.view!=="favorites")||(state.view==="schedule"&&(state.sport!==selected||scheduleRange!==range)))return;
   const managed=(db.data||[]).map(x=>{
    const d=x.starts_at?new Date(x.starts_at):null;
-   return {strEvent:x.title,strSport:x.sport||"Sports",strTimestamp:x.starts_at,dateEvent:d?d.toISOString().slice(0,10):"",strTime:d?d.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):"",strLeague:x.region||x.rights_scope||"",_managed:true,_verified:!!x.verified,_providerName:providers.find(p=>String(p.id)===String(x.provider_id))?.name||"",_channelName:channels.find(ch=>String(ch.id)===String(x.channel_id))?.name||""};
+   return {strEvent:x.title,strSport:x.sport||"Sports",strTimestamp:x.starts_at,dateEvent:d?rdDateKey(d):"",strTime:d?d.toLocaleTimeString("es-DO",{timeZone:"America/Santo_Domingo",hour:"2-digit",minute:"2-digit"})+" RD":"",strLeague:x.region||x.rights_scope||"",_managed:true,_verified:!!x.verified,_providerName:providers.find(p=>String(p.id)===String(x.provider_id))?.name||"",_channelName:channels.find(ch=>String(ch.id)===String(x.channel_id))?.name||""};
   });
   const boxing=includeBoxing?combatEvents(offsets,rs,espn):[];
   const external=rs.flatMap(x=>x?.events||[]).filter(e=>e.strEvent)
@@ -1049,7 +1053,7 @@ async function loadSchedule(silent=false){
   });
   scheduleEvents=[...managed,...fallback,...mlb,...nhl,...ucl,...boxing,...espn.filter(e=>!includeBoxing||!combatCategory(e))]
    .sort((a,b)=>String(a.strTimestamp||a.dateEvent||"").localeCompare(String(b.strTimestamp||b.dateEvent||"")))
-   .slice(0,600);
+   ;
   checkTransmissionAnnouncements(scheduleEvents);renderFavoriteHome(); const target=document.getElementById("scheduleDynamic");
   if(target){
    target.innerHTML=scheduleCards(); bindScheduleFilterControls(); bindGlobalSearch();
@@ -1057,7 +1061,7 @@ async function loadSchedule(silent=false){
    if(fl)fl.onchange=()=>{
     footballLeague=fl.value;
     const node=document.getElementById("scheduleDynamic");
-    if(node)node.innerHTML=scheduleCards();
+    if(node){node.innerHTML=scheduleCards();bindScheduleFilterControls();bindGlobalSearch();}
     const next=document.getElementById("footballLeague");
     if(next)next.onchange=fl.onchange;
    };
@@ -1118,7 +1122,7 @@ function normalizeSearchText(value){
  return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/\+/g," plus ").replace(/[^a-z0-9#]+/g," ").trim().replace(/\s+/g," ");
 }
 function expandSearchCorpus(value){
- return normalizeSearchText(value).replace(/\blos angeles\b/g,"los angeles la").replace(/\bnew york\b/g,"new york ny").replace(/\bsan francisco\b/g,"san francisco sf").replace(/\bkansas city\b/g,"kansas city kc").replace(/\bnew england\b/g,"new england ne").replace(/\bgreen bay\b/g,"green bay gb").replace(/\btampa bay\b/g,"tampa bay tb").replace(/\bnew orleans\b/g,"new orleans no").replace(/\blas vegas\b/g,"las vegas lv");
+ return normalizeSearchText(value).replace(/\b(?:chivas(?: de)? guadalajara|cd guadalajara|club deportivo guadalajara|guadalajara|chivas)\b/g,"chivas guadalajara cd club deportivo").replace(/\blos angeles\b/g,"los angeles la").replace(/\bnew york\b/g,"new york ny").replace(/\bsan francisco\b/g,"san francisco sf").replace(/\bkansas city\b/g,"kansas city kc").replace(/\bnew england\b/g,"new england ne").replace(/\bgreen bay\b/g,"green bay gb").replace(/\btampa bay\b/g,"tampa bay tb").replace(/\bnew orleans\b/g,"new orleans no").replace(/\blas vegas\b/g,"las vegas lv");
 }
 const SEARCH_SYNONYMS={
  "football americano":["american football","nfl"],"futbol americano":["american football","nfl"],"american football":["football americano","nfl"],"football":["american football","nfl"],"nfl":["american football","football americano"],
@@ -1134,7 +1138,7 @@ const SEARCH_SYNONYMS={
  "dazn":["dazn"],"netflix":["netflix"],"boxeo":["boxing","peleas","boxeo profesional"],"boxing":["boxeo"],"dish":["dish network","canal dish"]
 };
 function searchTextMatches(query,value){
- const q=normalizeSearchText(query),haystack=expandSearchCorpus(value);
+ const q=normalizeSearchText(query).replace(/\b(?:vs|versus|contra)\b/g," ").trim().replace(/\s+/g," "),haystack=expandSearchCorpus(value);
  if(!q)return true;
  const variants=[q,...(SEARCH_SYNONYMS[q]||[])];
  return variants.some(variant=>{
@@ -1288,7 +1292,7 @@ function watchBadges(e){
  const sourceValues=[...(Array.isArray(e._watchOptions)?e._watchOptions:[]),e._providerName,e.strTVStation,e.strChannel,e.strBroadcast].filter(Boolean).flatMap(x=>String(x).split(/[,;|]/).map(y=>y.trim()).filter(Boolean));
  const platforms=[...new Set(sourceValues.map(streamPlatform).filter(Boolean))];
  const platformLabel=name=>name==="CFL+"?"Streaming gratuito fuera de Canadá":name==="DAZN"&&leagueKey(e)==="CFL"?"CFL: transmisión internacional anunciada":name==="ESPN"?"Canal/señal informada por el feed; streaming depende del país":name==="ESPN+"?"Streaming; disponibilidad regional por confirmar":name==="Disney+ Premium"?"Streaming":"Streaming";
- const rows=platforms.map(name=>({name,label:platformLabel(name)}));
+ const rows=platforms.map(name=>({name,label:sportMatches(e,"Fútbol")?"Señal informada; disponibilidad en RD por confirmar":platformLabel(name)}));
  const dishChannel=e._channelName;
  if(dishChannel)rows.push({name:dishChannel,label:"Canal registrado en DISH"});
  const knownNetworks=[...new Set(sourceValues.filter(x=>!streamPlatform(x)))];
