@@ -1122,7 +1122,7 @@ function normalizeSearchText(value){
  return String(value??"").normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase().replace(/&/g," and ").replace(/\+/g," plus ").replace(/[^a-z0-9#]+/g," ").trim().replace(/\s+/g," ");
 }
 function expandSearchCorpus(value){
- return normalizeSearchText(value).replace(/\blos angeles\b/g,"los angeles la").replace(/\bnew york\b/g,"new york ny").replace(/\bsan francisco\b/g,"san francisco sf").replace(/\bkansas city\b/g,"kansas city kc").replace(/\bnew england\b/g,"new england ne").replace(/\bgreen bay\b/g,"green bay gb").replace(/\btampa bay\b/g,"tampa bay tb").replace(/\bnew orleans\b/g,"new orleans no").replace(/\blas vegas\b/g,"las vegas lv");
+ return normalizeSearchText(value).replace(/\b(?:chivas(?: de)? guadalajara|cd guadalajara|club deportivo guadalajara|guadalajara|chivas)\b/g,"chivas guadalajara cd club deportivo").replace(/\blos angeles\b/g,"los angeles la").replace(/\bnew york\b/g,"new york ny").replace(/\bsan francisco\b/g,"san francisco sf").replace(/\bkansas city\b/g,"kansas city kc").replace(/\bnew england\b/g,"new england ne").replace(/\bgreen bay\b/g,"green bay gb").replace(/\btampa bay\b/g,"tampa bay tb").replace(/\bnew orleans\b/g,"new orleans no").replace(/\blas vegas\b/g,"las vegas lv");
 }
 const SEARCH_SYNONYMS={
  "football americano":["american football","nfl"],"futbol americano":["american football","nfl"],"american football":["football americano","nfl"],"football":["american football","nfl"],"nfl":["american football","football americano"],
@@ -1138,7 +1138,7 @@ const SEARCH_SYNONYMS={
  "dazn":["dazn"],"netflix":["netflix"],"boxeo":["boxing","peleas","boxeo profesional"],"boxing":["boxeo"],"dish":["dish network","canal dish"]
 };
 function searchTextMatches(query,value){
- const q=normalizeSearchText(query),haystack=expandSearchCorpus(value);
+ const q=normalizeSearchText(query).replace(/\b(?:vs|versus|contra)\b/g," ").trim().replace(/\s+/g," "),haystack=expandSearchCorpus(value);
  if(!q)return true;
  const variants=[q,...(SEARCH_SYNONYMS[q]||[])];
  return variants.some(variant=>{
